@@ -1,0 +1,5 @@
+# Only serve the web game and the portable guest from Pages.
+exclude:
+  - src
+  - README.md
+  - LICENSE

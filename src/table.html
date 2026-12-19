@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#164d44">
+<title>字摸茶馆 · 文字麻将</title>
+<meta name="description" content="一副牌，十四个字。和朋友开桌打文字麻将，或独自猜一手同牌异梦。">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='1' width='56' height='62' rx='13' fill='%231c6857'/%3E%3Crect x='4' y='1' width='56' height='54' rx='11' fill='%23ffedbc'/%3E%3Ctext x='11' y='42' font-size='41' fill='%23b14230'%3E字%3C/text%3E%3C/svg%3E">
+<style>
+/*STYLE*/
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+ <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+ <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zM17 9l5 6m0-6-5 6"/></symbol>
+ <symbol id="library" viewBox="0 0 24 24"><path d="M3 5Q8 3 12 6Q16 3 21 5V20Q16 18 12 21Q8 18 3 20Z M12 6V21M6 9h3m6 0h3M6 13h3m6 0h3"/></symbol>
+ <symbol id="info" viewBox="0 0 24 24"><path d="M7 8a5 5 0 1 1 7 4.5q-2 .8-2 3M12 20v.1" stroke-width="3"/></symbol>
+ <symbol id="pile" viewBox="0 0 24 24"><rect x="9" y="2" width="12" height="17" rx="2"/><path d="M15 7v7m-3-3.5h6M5 5H4a1 1 0 0 0-1 1v15h12"/></symbol>
+ <symbol id="undo" viewBox="0 0 24 24"><path d="m9 4-6 6 6 6M3 10h12a6 6 0 0 1 6 6v3"/></symbol>
+ <symbol id="reset" viewBox="0 0 24 24"><path d="M4 4v6h6m-6 0a8.5 8.5 0 1 1 1.5 7"/></symbol>
+ <symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 5h2c7 0 7 14 14 14h2m-4-4 4 4-4 4M3 19h2q3 0 5-4m4-7q2-3 5-3h2m-4-4 4 4-4 4"/></symbol>
+ <symbol id="next" viewBox="0 0 24 24"><path d="M4 7h16l-4-4M20 17H4l4 4"/></symbol>
+ <symbol id="x" viewBox="0 0 24 24"><path d="M6 6L18 18M18 6L6 18"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke-width="3"/></symbol>
+ <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16H3V3h13v1"/></symbol>
+ <symbol id="pawicon" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><ellipse cx="4" cy="10" rx="2.5" ry="3.5" transform="rotate(-26 4 10)"/><ellipse cx="9" cy="5.5" rx="2.5" ry="3.5"/><ellipse cx="15.4" cy="5.5" rx="2.5" ry="3.5"/><ellipse cx="20.2" cy="10" rx="2.5" ry="3.5" transform="rotate(25 20 10)"/><path d="M5 16Q12 4 19 16Q22 23 15 21L12 20L9 21Q2 23 5 16"/></g></symbol>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".66" numOctaves="3" stitchTiles="stitch"/></filter>
+</defs></svg>
+<main>
+<header>
+<!--BACKDROP-->
+<div class="logo" aria-label="字摸"><b>字</b><b>摸</b><span>茶馆</span></div>
+<nav>
+<button id="audio" aria-label="切换音效" title="音效"><svg class="ic"><use href="#sound"/></svg></button>
+<button id="collection" aria-label="名句簿" title="名句簿"><svg class="ic"><use href="#library"/></svg></button>
+<button id="guide" aria-label="玩法" title="玩法"><svg class="ic"><use href="#info"/></svg></button>
+</nav>
+<div class="host"><!--HOST--><button id="pet" aria-label="摸摸边牧"></button><button id="bird" aria-label="问问小鸟"></button></div>
+<div id="bubble" role="status"></div>
+</header>
+<section id="table">
+<div class="trim"></div>
+<div class="wood"></div>
+<div class="mah" id="mah"></div>
+<div id="soloBoard" class="inner" hidden>
+<div class="boardbar">
+<button id="mode" class="chip" title="换玩法"><i class="gem"></i><span></span><svg class="ic"><use href="#down"/></svg></button>
+<button class="round" id="goHome" aria-label="返回茶馆">回茶馆</button>
+<button class="chip" id="deck" title="查看牌堆和字库"><i class="stack"><b>✿</b></i>牌堆 <strong id="left"></strong> 张</button>
+</div>
+<div class="play">
+ <div class="phrase">
+ <div class="workbar">
+ <span class="workinfo"><span id="hint"></span> <small id="used"></small></span>
+ <div class="actions">
+ <button id="swap" class="textbtn" style="display:none">换一张</button>
+ <button id="undoBtn" class="textbtn"><svg class="ic"><use href="#undo"/></svg>撤回</button>
+ <button id="clear" class="textbtn"><svg class="ic"><use href="#reset"/></svg>重排</button>
+ </div>
+ </div>
+ <div id="sentence" class="zone" aria-label="组句区"></div>
+ </div>
+ <div class="between"><span></span><svg class="ic"><use href="#pawicon"/></svg><span></span></div>
+ <div class="rack"><div id="hand" class="zone" aria-label="手牌"></div></div>
+</div>
+<div class="controls">
+ <button data-action="next" class="key" id="change"><svg class="ic"><use href="#next"/></svg><span>换一手</span></button>
+ <button id="shuffleBtn" class="key" aria-label="洗牌"><svg class="ic"><use href="#shuffle"/></svg><span>洗牌</span></button>
+ <button id="win" class="key punch"><svg class="ic"><use href="#pawicon"/></svg><span>胡牌</span></button>
+</div>
+</div>
+</section>
+</main>
+<dialog id="sheet" aria-labelledby="dialogTitle"><div class="sheetinner"><button id="close" aria-label="关闭"><svg class="ic"><use href="#x"/></svg></button><section id="body"></section></div></dialog>
+<div id="toast" role="status"></div>
+<script>/*PEER*/</script>
+<script>
+/*DATA*/
+/*APP*/
+</script>
+</body></html>
