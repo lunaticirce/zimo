@@ -16,7 +16,7 @@ function client() {
 class PlayerError extends Error {}
 function check(ok,msg='牌桌数据不完整，请重连。') {if(!ok) throw new PlayerError(msg)}
 const tile = t=>typeof t==='string' && /^\p{Script=Han}$/u.test(t)
-const neat = s=>typeof s==='string' && !/[\p{Cc}\p{Cf}<>]/u.test(s)
+const neat = s=>typeof s==='string' && !/[<>\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(s)
 const letters = s=>Array.from(s.replace(/[\s，。！？、；：…—～“”‘’「」『』（）,.!?'":~]/gu,''))
 const line = (s,count)=>typeof s==='string' && s.length<=96 && letters(s).length===count && letters(s).every(tile)
 function noteFor(value){
@@ -25,6 +25,12 @@ function noteFor(value){
     !/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value),'狡辩请写在一行内，最多六十个字。')
   const note=value.trim()
   return note?{note}:{}
+}
+function chatText(value){
+  check(typeof value==='string'&&value.length<=240&&Array.from(value).length<=120&&
+    value.trim()&&!/[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value),
+    '桌聊请写一行，最多一百二十字。')
+  return value.trim()
 }
 const same = (a,b)=>[...a].sort().join('')===[...b].sort().join('')
 const integer = (x,hi)=>Number.isSafeInteger(x)&&x>=0&&x<=hi
@@ -39,7 +45,7 @@ function parseInvite(value) {
   return {code:match[1],pub:match[2]}
 }
 
-// Project only known seat fields. Remote names and declarations are game data.
+// Project only known seat fields. Names, declarations and chat are untrusted game data.
 function project(p, epoch) {
   if(!p?.online||!p.ready) return {phase:'offline',actions:[],status:p?.connecting?'连接中':'等候重连'}
   const size=p.people.length, seat=i=>integer(i,size-1)
@@ -50,6 +56,21 @@ function project(p, epoch) {
       check(neat(q.name)&&Array.from(q.name).length<=10)
       return {seat:i+1,name:q.name,online:!!q.online}
     })}
+  // Old hosts don't advertise chat. Chat is independent of turns and never
+  // modifies the version of a hand or ballot, including during a redeal.
+  if(Array.isArray(p.chat)){
+    check(p.chat.length<=40)
+    let latest=0
+    view.chat=p.chat.map(m=>{
+      // Seats in older messages may no longer be occupied in the lobby.
+      check(Number.isSafeInteger(m?.id)&&m.id>latest&&integer(m.seat,3)&&
+        neat(m.name)&&m.name.trim()&&Array.from(m.name).length<=10)
+      latest=m.id
+      return {id:m.id,seat:m.seat+1,name:m.name,text:chatText(m.text)}
+    })
+    view.chatId=latest
+    view.canChat=true
+  }
   if(!r)return view
   check(['draw','discard','vote','end'].includes(r.phase)&&seat(r.turn)&&seat(r.dealer)&&integer(r.rev,1e9))
   check(integer(r.remaining,196)&&[13,14].includes(r.hand.length)&&r.hand.every(tile)&&new Set(r.hand).size===r.hand.length)
@@ -151,6 +172,7 @@ class Player {
     this.serial++
     this.link?.stop(clear)
     this.link=null
+    this.lastChatAt=undefined
     this.view=idle()
     this.notify()
   }
@@ -160,7 +182,12 @@ class Player {
     if(op==='wait'){
       const seconds=arg.seconds??20
       check(integer(seconds,25),'一次可等 0 到 25 秒。')
-      const ready=()=>['end','idle','offline'].includes(this.view.phase)||this.view.actions.length>0
+      if(arg.afterChat!==undefined)check(integer(arg.afterChat,Number.MAX_SAFE_INTEGER),'请用上次收到的 chatId。')
+      const before=this.view
+      const cursor=arg.afterChat??before.chatId
+      const ready=()=>['idle','offline'].includes(this.view.phase)||this.view.actions.length>0||
+        (this.view.phase==='end'&&(before.phase!=='end'||arg.afterChat===undefined||!this.view.canChat))||
+        (this.view.canChat&&this.view.chatId!==cursor)
       await this.changed(ready,seconds*1000,signal)
       return this.view
     }
@@ -206,6 +233,24 @@ class Player {
         return this.view
       }
       const before=this.view
+      if(op==='chat'){
+        check(this.link&&before.canChat&&typeof this.link.chat==='function',
+          '这桌暂时不能聊天。请检查连接，或请房主用新版网页开桌。')
+        const text=chatText(arg.text)
+        const now=Date.now()
+        check(this.lastChatAt===undefined||now-this.lastChatAt>=1000,'桌聊每秒最多一条，请稍后再说。')
+        this.failed=false
+        this.link.chat(text)
+        this.lastChatAt=now
+        // A change of turn, someone else's identical line or a stale copy of
+        // an earlier message must not count as confirmation of this send.
+        const echoed=()=>this.view.chat?.some(m=>m.id>before.chatId&&m.seat===this.view.you&&m.text===text)
+        const done=()=>this.failed||!this.view.canChat||echoed()
+        await this.changed(done,5500,signal)
+        if(!done()&&!signal?.aborted){this.link.sync();await this.changed(done,3500,signal)}
+        check(echoed(),'桌聊未确认。用 state 核对最近消息，避免重复发送。')
+        return this.view
+      }
       const action=actionFor(arg,before)
       this.failed=false
       this.link.act(action)

@@ -4,10 +4,23 @@ const TeaLink=(()=>{
  const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
  const random=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>chars[v%32]).join('')
  const validCode=c=>/^[A-HJ-NP-Z2-9]{12}$/.test(c)
- const cleanName=name=>typeof name==='string'&&!!name.trim()&&Array.from(name).length<=10&&!/[<>\u0000-\u001f\u007f]/.test(name)
+ const cleanName=name=>typeof name==='string'&&!!name.trim()&&Array.from(name).length<=10&&!/[<>\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(name)
  const roomID=code=>'zimotea1-'+code.toLowerCase()
  // An older guest silently ignores votes after winning, stalling the table.
  const version=2
+ // Table talk is optional on top of the same v2 rules. It never changes a
+ // turn revision. Older guests can play without receiving the conversation.
+ const chatText=value=>{
+  if(typeof value!=='string'||value.length>240||!value.trim()||
+     Array.from(value).length>120||/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069\p{Cs}]/u.test(value))
+   throw Error('桌聊每次写一行，最多 120 字。')
+  return value.trim()
+ }
+ function chatLine(entry){
+  const {id,seat,name,text}=entry||{}
+  if(!Number.isSafeInteger(id)||id<1||!Number.isInteger(seat)||seat<0||seat>3||!cleanName(name))throw Error('无效留言')
+  return {id,seat,name,text:chatText(text)}
+ }
  const remember=(key,data)=>{try{if(data===null)sessionStorage.removeItem(key);else sessionStorage.setItem(key,JSON.stringify(data))}catch{}}
  const recall=key=>{try{return JSON.parse(sessionStorage.getItem(key))}catch{return null}}
  const hostKey='tea:v1:owner'
@@ -26,11 +39,45 @@ const TeaLink=(()=>{
   let packet={code,owner,ready:false,people:[],seat:owner?0:-1,round:null,count:0}
   let status='正在找牌桌…'
   const safeSend=(c,m)=>{try{if(c?.open){c.send(m);return true}}catch{}return false}
-  function show(){if(live)update({...packet,owner,code,relayPub:relay?.pub||'',connecting,status,online,blocked})}
+  let chat=room?.chat||[],lastSent=0
+  const chatPeers=new WeakSet(),sentAt=new WeakMap()
+  function show(chatOnly=false){
+   if(live)update({...packet,owner,code,relayPub:relay?.pub||'',connecting,status,online,blocked,
+      chat:packet.hasChat===true?chat:undefined,chatOnly})
+  }
+  function historyFor(i,c){
+   if(!chatPeers.has(c))return
+   const after=room.seats[i].chatAfter||0
+   // Separate history frames leave the entire transport budget for the game.
+   const lines=chat.filter(item=>item.id>after)
+   for(let j=0;j<lines.length;j+=20)safeSend(c,{kind:'talk',lines:lines.slice(j,j+20)})
+  }
+  function post(i,value){
+   const sender=room.seats[i],now=Date.now()
+   const text=chatText(value)
+   if(now-(sentAt.get(sender)||0)<1000)throw Error('等一秒再发吧。')
+   sentAt.set(sender,now)
+   const line={id:(chat.at(-1)?.id||0)+1,seat:i,name:sender.name,text}
+   chat=room.chat=[...chat.slice(-39),line]
+   remember(hostKey,room)
+   for(const c of links.values())if(chatPeers.has(c))safeSend(c,{kind:'talk',lines:[line]})
+   show(true)
+  }
+  function receiveChat(lines){
+   if(!packet.hasChat||!Array.isArray(lines)||lines.length>20)return
+   const next=chat.slice()
+   try{
+    for(const raw of lines){
+     const line=chatLine(raw)
+     if(line.id>(next.at(-1)?.id||0))next.push(line)
+    }
+   }catch{return}
+   if(next.length>chat.length){chat=next.slice(-40);show(true)}
+  }
   function stateFor(i){
    const round=room.round?TileRound.view(room.round,i):null
    if(round)round.votes=round.votes.map((x,k)=>k!==i&&typeof x==='boolean'?'done':x)
-   return {kind:'seat',version,code,seat:i,count:room.count,ready:true,
+   return {kind:'seat',version,code,seat:i,count:room.count,ready:true,hasChat:true,
     people:room.seats.map(({name},n)=>({name,online:!n||!!links.get(n)?.open})),
     round}
   }
@@ -78,16 +125,21 @@ const TeaLink=(()=>{
      if(i<0){
       if(room.round)return drop('这一桌已经开局，请等房主重新开桌。')
       if(room.seats.length>=4)return drop('已经坐满四人啦。')
-      room.seats.push({name:m.name.trim(),ticket:m.ticket});i=room.seats.length-1
+      room.seats.push({name:m.name.trim(),ticket:m.ticket,chatAfter:chat.at(-1)?.id||0});i=room.seats.length-1
      }else if(!room.round)room.seats[i].name=m.name.trim()
      const previous=links.get(i)
      joined=true;clearTimeout(pending);links.set(i,c)
      if(previous&&previous!==c){safeSend(previous,{kind:'bye',msg:'座位已在另一页恢复。'});setTimeout(()=>previous.close(),120)}
-     publish();return
+     if(m.hasChat===true)chatPeers.add(c)
+     publish();historyFor(i,c);return
     }
     const i=find()
     if(i===undefined)return
-    if(m.kind==='sync'){safeSend(c,stateFor(i));return}
+    if(m.kind==='sync'){safeSend(c,stateFor(i));historyFor(i,c);return}
+    if(m.kind==='talk'&&chatPeers.has(c)){
+     try{post(i,m.text)}catch(e){safeSend(c,{kind:'err',msg:e.message})}
+     return
+    }
     if(m.kind==='leave'&&!room.round){remove(i);publish();return}
     if(m.kind!=='act')return
     try{move(i,m)}catch(e){safeSend(c,{kind:'err',msg:e.message});safeSend(c,stateFor(i))}
@@ -108,12 +160,13 @@ const TeaLink=(()=>{
   }
   function join(p){
    const c=pipe=p.connect(roomID(code),{reliable:true,serialization:'json'})
-   c.on('open',()=>{if(c===pipe)safeSend(c,{kind:'sit',version,name,ticket})})
+   c.on('open',()=>{if(c===pipe)safeSend(c,{kind:'sit',version,name,ticket,hasChat:true})})
    c.on('close',()=>lost(c));c.on('error',()=>lost(c))
    c.on('data',m=>{
     if(!live||c!==pipe||!m||typeof m!=='object')return
     if(m.kind==='bye'){stop(false);ended(String(m.msg||'本桌已散。'));return}
     if(m.kind==='err'){problem(String(m.msg||'请重试。'));return}
+    if(m.kind==='talk'){receiveChat(m.lines);return}
     if(m.kind!=='seat'||m.version!==version||m.code!==code||!Array.isArray(m.people)||m.people.length>4||!m.people.every(x=>cleanName(x?.name))||!Number.isInteger(m.seat)||!m.people[m.seat])return
     if(m.round){
      const v=m.round
@@ -163,6 +216,16 @@ const TeaLink=(()=>{
   }
   const api={
     stop,
+    chat(value){
+     if(!live||!online||!packet.ready)throw Error('请先连上牌桌。')
+     if(packet.hasChat!==true)throw Error('房主还没升级桌聊。')
+     const text=chatText(value)
+     if(owner){post(0,text);return}
+     const now=Date.now()
+     if(now-lastSent<1000)throw Error('等一秒再发吧。')
+     if(!safeSend(pipe,{kind:'talk',text}))throw Error('已掉线，请重连。')
+     lastSent=now
+    },
     retry(){if(!live)return;if(online&&owner&&peer&&!peer.destroyed){if(peer.disconnected)peer.reconnect();else publish()}else openPeer()},
     start(){
      if(!owner||room.round&&room.round.phase!=='end')return

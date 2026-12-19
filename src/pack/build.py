@@ -8,7 +8,7 @@ import zipfile
 
 PACK = Path(__file__).resolve().parent
 ROOT = PACK.parent.parent
-TARGET = ROOT / "zimo-mcp-v2.zip"
+TARGET = ROOT / "zimo-mcp-v3.zip"
 
 
 def build(tmp):

@@ -25,7 +25,7 @@ def build():
     peer = read("vendor/peerjs.min.js").split("//# sourceMappingURL=")[0]
     scripts = ("game.js", "round.js", "relay.js", "net.js", "tea.js")
     app = "\n;\n".join(read(name) for name in scripts)
-    digest = hashlib.sha256((ROOT / "zimo-mcp-v2.zip").read_bytes()).hexdigest()
+    digest = hashlib.sha256((ROOT / "zimo-mcp-v3.zip").read_bytes()).hexdigest()
     app = inject(app, "@SEAT_SHA256@", digest)
     if any("</script" in code.lower() for code in (peer, data, app)):
         raise ValueError("Embedded code or puzzle data would close a script tag")

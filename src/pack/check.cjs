@@ -18,10 +18,11 @@ child.on('exit',()=>{clearTimeout(timer);if(!success)process.exitCode=1})
 child.stdin.on('error',()=>{process.exitCode=1})
 lines.on('line',line=>{
   const {id,result}=JSON.parse(line)
-  if(id===1&&result?.capabilities?.tools){
+  if(id===1&&result?.capabilities?.tools&&result.serverInfo?.version==='3.0.0'){
     send('notifications/initialized',{})
     send('tools/list',{},2)
-  }else if(id===2&&result?.tools?.length===1&&result.tools[0].name==='zimo'){
+  }else if(id===2&&result?.tools?.length===1&&result.tools[0].name==='zimo'&&
+    result.tools[0].inputSchema?.properties?.action?.enum?.includes('chat')){
     send('tools/call',{name:'zimo',arguments:{action:'state'}},3)
   }else if(id===3&&!result?.isError&&JSON.parse(result.content[0].text).phase==='idle'){
     success=true

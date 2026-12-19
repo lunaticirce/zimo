@@ -12,6 +12,106 @@ const Zimo=(()=>{
  const msg=txt=>notify(String(txt||'出了点小差错').slice(0,90))
  const ruleText='<p><em>开桌</em>　共用一副 196 张，每字仅一张。每人 13 张暗牌，庄家先摸。</p><p><em>吃或摸</em>　只有下家能吃刚打出的字。吃代替摸，不扣牌堆。手里有 14 张时，打一张，或用完所有字报胡。末张打出后，下家还能吃。</p><p><em>理牌</em>　拖动字牌排顺序。点一下选牌，再点「打出」。报胡时可以调序、添标点，在「容我狡辩」里解释谐音。狡辩不占字牌。</p><p><em>投票</em>　除报胡者外，每人一票，胡过也能投。过半同意才算胡，没通过就打一张。已经胡牌的玩家不再摸打，掉线时跳过其待投的票。</p><p><em>收牌</em>　只剩一人或流局时结算。最后一人不补牌，可以选择亮出十三张，大家一起猜还差哪个字。下一局换庄。</p>'
  let room=null,link=null,desk=null,local=null,orders={},picked='',dragging=null,shield=true,lastSeen='',draft=null,viewing='home',networkBusy=false
+ // Keep chat separate from board.innerHTML and the claim editor. It lives only
+ // in this room, never in the local deck, handoff, saved game or favourites.
+ const chat=(()=>{
+  const open=$('chatOpen'),panel=$('chatPanel'),log=$('chatLog'),badge=$('chatBadge')
+  const input=$('chatInput'),send=$('chatSend'),status=$('chatStatus')
+  let lines=[],read=0,pending=null,timeout,cooldown,error=''
+  const mine=line=>line.seat===room.seat&&line.name===room.people[room.seat]?.name
+  const latest=()=>lines.at(-1)?.id||0
+  const nearEnd=()=>log.scrollHeight-log.clientHeight-log.scrollTop<24
+  function unread(){
+   if(!panel.hidden&&!document.hidden&&nearEnd())read=latest()
+   const n=lines.filter(m=>m.id>read&&!mine(m)).length
+   badge.hidden=!n;badge.textContent=n||''
+   open.setAttribute('aria-label',n?'桌聊，'+n+' 条未读':'桌聊')
+  }
+  function controls(){
+   const text=input.value.trim(),n=Array.from(text).length
+   const invalid=n>120?'最多 120 个字。':/[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(text)?'请写在一行里。':''
+   send.disabled=!room?.online||!text||!!invalid||!!pending||!!cooldown
+   $('chatCount').textContent=n+' / 120'
+   $('chatCount').classList.toggle('over',n>120)
+   status.textContent=invalid||error||(pending?'等房主确认…':'')
+  }
+  function receive(next){
+   open.hidden=!Array.isArray(next.chat)||!next.ready
+   if(open.hidden){panel.hidden=true;open.setAttribute('aria-expanded','false');return}
+   const t=next.round
+   $('chatTurn').textContent=!next.online?'已掉线，先回桌重连':!t?'等候发牌':t.phase==='end'?'本局已结束':
+    t.phase==='vote'?(t.votes[next.seat]===null?'等你投票':'投票中'):t.turn===next.seat?'轮到你了':'等 '+short(t.players[t.turn].name)+(t.phase==='draw'?' 摸牌':' 出牌')
+   const incoming=next.chat
+   if(pending&&incoming.some(m=>m.id>pending.after&&mine(m)&&m.text===pending.text)){
+    if(input.value.trim()===pending.text)input.value=''
+    clearTimeout(timeout);pending=null;error=''
+   }
+   controls()
+   if(lines===incoming||latest()===incoming.at(-1)?.id&&lines.length===incoming.length)return
+   const follow=nearEnd()||(incoming.length&&mine(incoming.at(-1)))
+   const tail=latest()
+   if((incoming.at(-1)?.id||0)<read)read=0
+   // Retain the existing bubbles while someone scrolls back through the log.
+   const from=incoming.findIndex(m=>m.id===tail)+1
+   while(log.childElementCount>from)log.firstElementChild.remove()
+   lines=incoming
+   log.insertAdjacentHTML('beforeend',lines.slice(from).map(m=>'<div class="chatLine'+(mine(m)?' mine':'')+'"><bdi>'+
+    esc(m.name)+'</bdi><div dir="auto">'+esc(m.text)+'</div></div>').join(''))
+   if(follow)log.scrollTop=log.scrollHeight
+   unread()
+  }
+  function submit(){
+   if(send.disabled||!room?.online||!link)return
+   const text=input.value.trim()
+   error='';pending={text,after:latest()}
+   timeout=setTimeout(()=>{pending=null;error='发送未确认，先看看桌聊。';controls()},8000)
+   try{
+    link.chat(text)
+    cooldown=setTimeout(()=>{cooldown=null;controls()},1000)
+   }catch(e){clearTimeout(timeout);pending=null;error=e.message}
+   controls()
+  }
+  function fit(){
+   if(panel.hidden)return
+   const follow=nearEnd()
+   const viewport=window.visualViewport
+   panel.style.setProperty('--chatY',(viewport?.offsetTop||0)+'px')
+   panel.style.setProperty('--chatH',(viewport?.height||innerHeight)+'px')
+   if(follow)log.scrollTop=log.scrollHeight
+  }
+  function close(){
+   panel.hidden=true;open.setAttribute('aria-expanded','false')
+  }
+  function clear(){
+   close();open.hidden=true;lines=[];read=0;pending=null;error='';input.value=''
+   clearTimeout(timeout);clearTimeout(cooldown);cooldown=null
+   log.replaceChildren();$('chatTurn').textContent='';unread();controls()
+  }
+  open.onclick=()=>{
+   if(!panel.hidden)return close()
+   panel.hidden=false;open.setAttribute('aria-expanded','true')
+   fit();log.scrollTop=log.scrollHeight;unread()
+   const target=matchMedia('(pointer:coarse)').matches?panel:input
+   target.focus({preventScroll:true})
+  }
+  $('chatClose').onclick=()=>{close();open.focus({preventScroll:true})}
+  const outside=e=>{
+   if(!panel.hidden&&!panel.contains(e.target)&&!open.contains(e.target))close()
+  }
+  document.addEventListener('pointerdown',outside)
+  document.addEventListener('focusin',outside)
+  document.addEventListener('keydown',e=>{
+   if(!panel.hidden&&e.key==='Escape'&&!e.isComposing)$('chatClose').click()
+  })
+  input.oninput=()=>{error='';controls()}
+  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.repeat){e.preventDefault();submit()}}
+  send.onclick=submit
+  log.onscroll=unread
+  document.addEventListener('visibilitychange',unread)
+  window.visualViewport?.addEventListener('resize',fit)
+  window.visualViewport?.addEventListener('scroll',fit)
+  return {clear,receive}
+ })()
  const codeFromHash=()=>location.hash.startsWith('#room=')?location.hash.slice(6,156).split('.')[0].toUpperCase():''
  function keep(t){write(pickKey,t)}
  function surface(name){
@@ -26,7 +126,7 @@ const Zimo=(()=>{
   keep('home')
  }
  function home(keepLink=false){
-  release();closeSheet()
+  release();closeSheet();chat.clear()
   if(link){link.stop(false);link=null}
   if(keepLink!==true&&location.hash.startsWith('#room='))history.replaceState(null,'',location.pathname+location.search)
   room=null;desk=null;local=null;orders={};picked='';draft=null;networkBusy=false;lastSeen=''
@@ -42,7 +142,7 @@ const Zimo=(()=>{
   bind('backRoom',()=>setup(true,host.code,true));bind('backLocal',()=>resumeLocal(localDesk))
  }
  function seatGuide(){
-  const url='https://lunaticirce.github.io/zimo/zimo-mcp-v2.zip'
+  const url='https://lunaticirce.github.io/zimo/zimo-mcp-v3.zip'
   const digest='@SEAT_SHA256@'
   const line='请给当前项目安装或更新「字摸茶馆」的 zimo 客座。用 Node.js 22.15 或更高版本，从 '+url+' 下载发布包，核对 SHA-256 为 '+digest+' 后解压到固定目录，检查文件并运行 node check.cjs 自检。按输出的本机路径配置项目级 stdio MCP，保留其他设置，用 zimo 的 state 检查是否空闲。先别入座，等我给你房间邀请。'
   sheet('邀请小机','<div class="seatGuide"><p><em>先装客座</em>　把下面这段话发给电脑上的 Codex。只需要装一次，旧版客座也能这样更新。</p>'+
@@ -50,8 +150,8 @@ const Zimo=(()=>{
    group(btn('copySetup','复制安装说明',true))+
    '<small id="copyStatus" role="status">只含通用安装说明，不含房间邀请。</small>'+
    '<hr><p><em>再请入座</em>　开桌时勾选「加密转发试用」。点「复制邀请」，把完整链接私发给小机。它和你各拿一手牌。</p>'+
-   '<small>需要支持本地 MCP 的客户端和 Node.js 22.15 以上版本。手牌会进入小机的会话。房主保管牌局，EMQX 公共测试服务转发密文。</small>'+
-   '<a class="seatDownload" href="'+url+'" download="zimo-mcp-v2.zip">手动下载客座 · v2</a></div>','seatGuide')
+   '<small>需要支持本地 MCP 的客户端和 Node.js 22.15 以上版本。小机自己的手牌和桌聊会进入它的会话。房主保管牌局，EMQX 公共测试服务转发密文。</small>'+
+   '<a class="seatDownload" href="'+url+'" download="zimo-mcp-v3.zip">手动下载客座 · v3</a></div>','seatGuide')
   const field=$('installText'),status=$('copyStatus')
   bind('installText',()=>field.select())
   bind('copySetup',async()=>{
@@ -66,7 +166,9 @@ const Zimo=(()=>{
   })
  }
  function guide(){
-  sheet('文字麻将',ruleText+'<p><em>网络</em>　默认由 PeerJS 牵线。直连不通，可以请房主重开桌，勾选加密转发，发新邀请。转发需双方同意，使用 EMQX 公共测试服务。房主保管所有手牌，请与熟人开桌，保留原标签页。</p><small>也可以在茶馆选「同牌异梦」，一人猜句或两人玩同一手牌。</small>'+group(btn('guideBack','懂了',true)))
+  sheet('文字麻将',ruleText+
+   '<p><em>桌聊</em>　联机时点右上角「桌聊」。房主、牌友和小机都能读到入座后的消息。房主标签页暂存最近 40 条，散桌清空，不进名句簿。旧版仍能打牌，看不到桌聊。</p>'+
+   '<p><em>网络</em>　默认由 PeerJS 牵线。直连不通，可以请房主重开桌，勾选加密转发，发新邀请。转发需双方同意，使用 EMQX 公共测试服务。房主保管所有手牌，请与熟人开桌，保留原标签页。</p><small>也可以在茶馆选「同牌异梦」，一人猜句或两人玩同一手牌。</small>'+group(btn('guideBack','懂了',true)))
   bind('guideBack',closeSheet)
  }
  $('guide').onclick=()=>viewing==='solo'?oldTips():guide()
@@ -94,6 +196,7 @@ const Zimo=(()=>{
    (owner&&!resume?options():'')+relayOpt+
    (owner&&savedHost&&!resume?'<p><em>开新桌会替换这个标签页的旧房间。</em></p>':'')+
    (usingRelay?'<p><em>这桌用加密转发</em></p><small>点击同意后，牌局用 EMQX 公共测试服务转发。手牌和昵称按座位加密。服务可见网络地址、频道和流量。房主设备保管所有手牌。只和熟人玩，用昵称即可。</small>':'<small>默认由 PeerJS 牵线，牌友与服务方可能看到网络地址。房主设备掌握所有手牌。请只邀请熟人。</small>')+
+   '<small>桌聊对房主、牌友和小机可见，消息可能进入小机的会话。</small>'+
    group(btn('startNet',usingRelay?'同意并入座':owner?'坐下开桌':'入座',true)),'setup')
   const enter=$('startNet')
   if($('altRoute'))$('altRoute').onchange=e=>{enter.textContent=e.target.checked?'同意并开桌':'坐下开桌'}
@@ -151,13 +254,16 @@ const Zimo=(()=>{
   bind('stay',closeSheet);bind('leaveNow',stop)
  }
  function incoming(next){
+  const previous=room
+  room=next;chat.receive(next)
+  if(next.chatOnly)return
   if(!next.round){
-   if(room?.round){closeSheet();desk=null;draft=null;orders={};networkBusy=false}
-   room=next;lobby();return
+   if(previous?.round){closeSheet();desk=null;draft=null;orders={};networkBusy=false}
+   lobby();return
   }
-  const changed=!room||room.count!==next.count
-  const before=room?.round
-  room=next;networkBusy=false
+  const changed=!previous||previous.count!==next.count
+  const before=previous?.round
+  networkBusy=false
   if(changed){picked='';orders={};draft=null;closeSheet()}
   if(before&&next.round.rev!==before.rev&&next.round.turn===room.seat&&before.turn!==room.seat)clack(1)
   if(before&&next.round.winners.length>before.winners.length)clack(2)

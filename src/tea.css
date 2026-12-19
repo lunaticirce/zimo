@@ -121,3 +121,41 @@
  .matchplay:has(#summary) .host{width:min(79vw,33svh)}
  #summary .key{min-height:clamp(42px,5.8svh,55px);font-size:clamp(16px,2.2svh,23px)}
 }
+
+/* Keep the chat trigger in the scenery, outside the hands and action row. */
+#chatOpen{position:relative;color:#215646;width:auto;min-width:4.9em;padding:0 .8em;gap:.32em;border-radius:2em}
+#chatBadge{position:absolute;top:-.5em;right:-.46em;min-width:1.65em;padding:0 .32em;border:2px solid #fff4d5;border-radius:2em;color:#fff;background:#bf4328;font:700 13px/1.4 system-ui,sans-serif;box-shadow:0 2px 3px #67321d66}
+#chatPanel{position:fixed;z-index:15;right:max(3vw,env(safe-area-inset-right));top:calc(var(--chatY,0px) + max(12px,env(safe-area-inset-top)));width:min(94vw,400px);height:min(clamp(288px,48svh,500px),var(--chatH,100svh) - max(12px,env(safe-area-inset-top)) - max(20px,env(safe-area-inset-bottom)));display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;gap:6px;padding:13px 16px 9px;color:var(--ink);background:#fff5d9;border:2px solid #65412d;border-radius:25px;box-shadow:inset 0 0 0 4px #efc482,0 4px 0 #b16332,0 6px 0 #603623,0 14px 28px #0b2f2c72}
+.chatTitle,.chatCompose,.chatMeta{display:flex;align-items:center;gap:10px;min-width:0}
+#chatPanel:focus{outline:none}
+.chatTitle strong{font:normal 29px/1.1 Ink,KaiTi,serif;color:#164d44;white-space:nowrap}
+#chatTurn{color:#92452b;background:#f7e5bd;font-size:13px;border-radius:18px;padding:3px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chatClose{width:35px;height:35px;flex:none;border-radius:50%;background:#f1deba;color:#754429;margin-left:auto}
+#chatPanel small,.chatMeta{color:#785b3b;font-size:13px}
+#chatLog{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-width:0;padding:4px 4px 8px;border-block:1px dashed #d5b47c}
+#chatLog:empty{display:grid;place-content:center;text-align:center}
+#chatLog:empty:before{content:"还没人开口，茶先倒上。";font:normal 19px/1.4 Ink,KaiTi,serif;color:#896341}
+.chatLine{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin:6px 0;overflow-wrap:anywhere}
+.chatLine.mine{align-items:flex-end}
+.chatLine bdi{font-size:12px;color:#795639;margin-inline:3px}
+.chatLine div{white-space:pre-wrap;max-width:90%;padding:7px 11px;color:#23493e;border-radius:4px 15px 15px 15px;background:#fffcf1;border:1px solid #e0bf8b;box-shadow:0 2px 0 #eac98a7a}
+.chatLine.mine div{color:#fff9dc;background:#206c57;border-color:#14513f;border-radius:15px 4px 15px 15px;box-shadow:0 2px 0 #0f493b}
+#chatInput{min-width:0;flex:1;border:1px solid #b69962;border-radius:12px;background:#fffdf1;font-size:16px;padding:9px 10px;color:#21483f}
+#chatInput:focus{outline:2px solid #26745d;outline-offset:-1px}
+#chatSend{flex:none;min-height:40px}
+.chatCompose{padding-top:3px}
+.chatMeta{justify-content:space-between;font-size:12px}
+#chatCount{flex:none;font-variant-numeric:tabular-nums}
+#chatCount.over,#chatStatus{color:#a33224}
+@media(max-width:960px),(max-aspect-ratio:3/2){
+ #chatOpen{position:absolute;right:0;top:calc(100% + 12px);font-size:14px;height:34px;padding:0 .68em}
+ header:has(#chatOpen:not([hidden])){height:calc(var(--top) + env(safe-area-inset-top))}
+}
+@media(max-height:520px) and (orientation:landscape){
+ #chatOpen{position:relative;top:0;height:2.8em;font-size:12px}
+ #chatPanel{max-height:57svh}
+}
+@media(max-width:360px),(max-height:390px){
+ #chatPanel{padding:10px 12px 6px;gap:4px}
+ #chatPanel small{font-size:12px}
+}

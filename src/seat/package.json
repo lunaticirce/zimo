@@ -1,6 +1,6 @@
 {
   "name": "zimo-seat",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "字摸茶馆的独立客座",
   "engines": {"node": ">=22.15"},

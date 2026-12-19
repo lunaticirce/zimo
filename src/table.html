@@ -37,6 +37,10 @@
 <button id="audio" aria-label="切换音效" title="音效"><svg class="ic"><use href="#sound"/></svg></button>
 <button id="collection" aria-label="名句簿" title="名句簿"><svg class="ic"><use href="#library"/></svg></button>
 <button id="guide" aria-label="玩法" title="玩法"><svg class="ic"><use href="#info"/></svg></button>
+<button id="chatOpen" hidden aria-controls="chatPanel" aria-expanded="false">
+ <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 17H9l-5 4v-5a4 4 0 0 1-2-4V8a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v5a4 4 0 0 1-3 4Z"/><path d="M8 10h.1m4 0h.1m4 0h.1" stroke-width="3"/></svg>
+ 桌聊<b id="chatBadge" hidden aria-live="polite"></b>
+</button>
 </nav>
 <div class="host"><!--HOST--><button id="pet" aria-label="摸摸边牧"></button><button id="bird" aria-label="问问小鸟"></button></div>
 <div id="bubble" role="status"></div>
@@ -74,6 +78,18 @@
 </div>
 </section>
 </main>
+<aside id="chatPanel" aria-label="桌聊" tabindex="-1" hidden>
+ <div class="chatTitle"><strong>桌聊</strong><span id="chatTurn" role="status"></span>
+  <button id="chatClose" aria-label="收起桌聊"><svg class="ic"><use href="#x"/></svg></button>
+ </div>
+ <small>房主、牌友和小机可见。散桌清空。</small>
+ <div id="chatLog" role="log" tabindex="0" aria-label="最近四十条消息" aria-relevant="additions"></div>
+ <div class="chatCompose">
+  <input id="chatInput" type="text" aria-label="桌聊消息" placeholder="和牌友说两句…" autocomplete="off" enterkeyhint="send">
+  <button class="pill primary" id="chatSend" disabled>发送</button>
+ </div>
+ <div class="chatMeta"><span id="chatStatus" role="status"></span><span id="chatCount">0 / 120</span></div>
+</aside>
 <dialog id="sheet" aria-labelledby="dialogTitle"><div class="sheetinner"><button id="close" aria-label="关闭"><svg class="ic"><use href="#x"/></svg></button><section id="body"></section></div></dialog>
 <div id="toast" role="status"></div>
 <script>/*PEER*/</script>

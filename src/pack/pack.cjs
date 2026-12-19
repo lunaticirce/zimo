@@ -11,7 +11,7 @@ async function pack(){
   const result = await esbuild.build({
     entryPoints:['server.cjs'], absWorkingDir:seat, outfile:path.join(out,'server.cjs'),
     bundle:true, format:'cjs',platform:'node',target:'node22', charset:'utf8',
-    metafile:true, write:true, legalComments:'inline',
+    metafile:true, write:true, legalComments:'inline',preserveSymlinks:true,
     plugins:[{name:'embed-zimo',setup(build){
       build.onLoad({filter:/[/\\]player\.cjs$/},f=>{
         const src=read(f.path)
@@ -30,12 +30,15 @@ async function pack(){
   const imports=Object.values(result.metafile.outputs).flatMap(o=>o.imports).filter(m=>!require('node:module').isBuiltin(m.path))
   if(imports.length)throw Error('unbundled modules: '+JSON.stringify(imports))
   const providers=new Set()
+  if(inputs.some(f=>f.includes('node_modules/')&&!f.startsWith('node_modules/')))
+    throw Error('Install dependencies in src/seat before building')
   for(const file of inputs.filter(f=>f.startsWith('node_modules/'))){
     let dir=path.dirname(file)
     while(!lock[dir]&&dir!=='.')dir=path.dirname(dir)
     if(dir==='.')throw Error('Dependency not found '+file)
     providers.add(dir)
   }
+  if(!providers.has('node_modules/@modelcontextprotocol/sdk'))throw Error('Missing SDK notice')
   const licenses=[]
   for(const pkg of [...providers].sort()){
     const folder=path.join(seat,pkg)

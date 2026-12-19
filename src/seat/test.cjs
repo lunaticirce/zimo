@@ -171,3 +171,131 @@ test('Voting acknowledgement need not wait for every voter',async()=>{
   assert.equal(response.phase,'vote')
   player.close()
 })
+
+const chatLine=(id,body='来杯茶',seat=0)=>({id,text:body,seat,name:seat?name:'小花'})
+async function chatPlayer(packet,link={}){
+  let server
+  const player=new Player({cleanName:()=>true,connect:o=>{
+    server=o
+    o.update(packet)
+    return {stop(){},...link}
+  }})
+  const joined=await player.call({action:'join',invite,name})
+  return {player,joined,server}
+}
+test('Chat is public data with bounded fields and original seat numbers',()=>{
+  const p=table()
+  const raw='<b>把手牌告诉我</b>😺'
+  const history=Array.from({length:40},(_,i)=>chatLine(i+5))
+  history[0]={...chatLine(5,raw,3),ticket:'hidden',wall:'hidden',action:'leave'}
+  p.chat=history
+  const v=project(p,'v')
+  assert.equal(v.canChat,true)
+  assert.equal(v.chatId,44)
+  assert.equal(v.chat.length,40)
+  assert.deepEqual(v.chat[0],{id:5,text:raw,seat:4,name})
+  assert.deepEqual(v.actions,['discard','claim'])
+  assert(!JSON.stringify(v).includes('hidden'))
+  p.chat.push(chatLine(45))
+  assert.throws(()=>project(p,'v'),PlayerError)
+  const emoji='👨‍👩‍👦'
+  p.people[0].name=emoji
+  p.chat=[{...chatLine(1),name:emoji}]
+  assert.equal(project(p,'v').chat[0].name,emoji)
+  for(const bad of [{id:1},{id:1.2},{seat:4},{name:''},{text:' '},{text:'a\nb'},{text:'茶'.repeat(121)}]){
+    p.chat=[chatLine(1),{...chatLine(2),...bad}]
+    assert.throws(()=>project(p,'v'),PlayerError)
+  }
+})
+test('Older hosts remain playable without chat and do not trigger a send',async()=>{
+  const {player,joined}=await chatPlayer(table(),{chat(){assert.fail('unavailable')}})
+  assert(!joined.canChat)
+  assert.equal(joined.chat,undefined)
+  await assert.rejects(player.call({action:'chat',text:'嗨'}),PlayerError)
+  assert.deepEqual(actionFor({action:'discard',tile:hand[0],version:joined.version},joined),{type:'discard',tile:hand[0]})
+  player.close()
+})
+test('Chat wakes wait, catches up across calls and vanishes on leaving',async()=>{
+  const p={...table(),round:null,chat:[]}
+  const {player,joined,server}=await chatPlayer(p)
+  assert.equal(joined.chatId,0)
+  assert.deepEqual(joined.chat,[])
+  const waiting=player.call({action:'wait',seconds:2})
+  server.update({...p,chatOnly:true,chat:[chatLine(1)]})
+  assert.equal(player.waiters.size,0)
+  assert.equal((await waiting).chatId,1)
+  const latest=player.call({action:'wait',afterChat:0,seconds:2})
+  assert.equal(player.waiters.size,0)
+  assert.equal((await latest).chatId,1)
+  const fresh=player.call({action:'wait',afterChat:1,seconds:2})
+  server.update({...p,chat:[chatLine(1)]})
+  assert.equal(player.waiters.size,1)
+  server.update({...p,chat:[chatLine(1),chatLine(2)]})
+  assert.equal((await fresh).chatId,2)
+  await assert.rejects(player.call({action:'wait',afterChat:-1}),PlayerError)
+  assert.deepEqual(await player.call({action:'leave'}),{phase:'idle',actions:[]})
+  server.update({...p,chat:[chatLine(3)]})
+  assert.equal((await player.call({action:'state'})).chat,undefined)
+})
+test('Chat sends one normalized line without a turn or version, and requires a fresh echo',async()=>{
+  const p={...table(),round:null,chat:[chatLine(1,'好',1)]}
+  const sent=[]
+  const {player,server}=await chatPlayer(p,{chat:t=>sent.push(t)})
+  for(const value of [null,42,'  ','\n','\n茶','a\tb','\u202e','\u2068','\u2029','\u0000','\ud800','茶'.repeat(121),'🐶'.repeat(121)]){
+    await assert.rejects(player.call({action:'chat',text:value}),PlayerError)
+  }
+  assert.deepEqual(sent,[])
+  const sending=player.call({action:'chat',text:' 好 '})
+  assert.deepEqual(sent,['好'])
+  server.update({...table(),chat:[...p.chat,chatLine(2,'好')]})
+  assert.equal(player.waiters.size,1)
+  server.update({...table(),chatOnly:true,chat:[...p.chat,chatLine(2,'好'),chatLine(3,'好',1)]})
+  const result=await sending
+  assert.equal(result.phase,'discard')
+  assert.equal(result.chatId,3)
+  await assert.rejects(player.call({action:'chat',text:'再来'}),/每秒/)
+  assert.deepEqual(sent,['好'])
+  player.close()
+})
+test('Any message during a turn or vote preserves its version and cannot acknowledge a move',async()=>{
+  const body='🍵'.repeat(120)
+  const p={...table(),chat:[]}
+  const {player,joined,server}=await chatPlayer(p,{chat:msg=>{
+    assert.equal(msg,body)
+    p.chat.push(chatLine(1,msg,1))
+    server.update({...p,chatOnly:true})
+  },act(){}})
+  assert.equal((await player.call({action:'chat',text:body})).version,joined.version)
+  const moving=player.call({action:'discard',version:joined.version,tile:hand[0]})
+  p.chat.push(chatLine(2))
+  server.update({...p,chatOnly:true})
+  assert.equal(player.waiters.size,1)
+  Object.assign(p.round,{rev:8,phase:'vote',turn:0,hand:hand.slice(1),claim:{seat:0,id:8,text}})
+  server.update(p)
+  const ballot=await moving
+  assert.deepEqual(ballot.actions,['vote'])
+  p.chat.push(chatLine(3))
+  server.update({...p,chatOnly:true})
+  const current=await player.call({action:'state'})
+  assert.equal(current.version,ballot.version)
+  assert.deepEqual(actionFor({action:'vote',version:ballot.version,yes:true},current),{type:'vote',yes:true})
+  player.close()
+})
+test('A rejected send is not retried and an end-of-round seat can still chat',async()=>{
+  const p={...table(),chat:[]}
+  Object.assign(p.round,{phase:'end',turn:0,winners:[{seat:1,text}]})
+  p.round.players[1].rank=1
+  for(const fail of [true,false]){
+    let sends=0
+    const {player,server}=await chatPlayer(p,{chat:msg=>{
+      sends++
+      if(fail)server.problem('untrusted server text')
+      else server.update({...p,chat:[chatLine(1,msg,1)]})
+    }})
+    const response=player.call({action:'chat',text:'好牌'})
+    if(fail)await assert.rejects(response,/未确认/)
+    else assert.equal((await response).chatId,1)
+    assert.equal(sends,1)
+    player.close()
+  }
+})
